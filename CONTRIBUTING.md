@@ -37,14 +37,17 @@ wails build -nsis
 
 安装包一般为 `build/bin/SkillsManager-<arch>-installer.exe`。
 
-## 测试
+## 测试与格式化
 
-提交前请运行：
+提交前请先格式化 Go 代码，再运行测试：
 
 ```bash
+gofmt -w .
 go test ./...
 cd frontend && pnpm test
 ```
+
+前端暂无独立格式化命令，请与邻近文件风格保持一致。
 
 无建链权限时，symlink 相关用例可能 `Skip`。不要手改 `frontend/wailsjs/`（由 Wails 生成）。
 

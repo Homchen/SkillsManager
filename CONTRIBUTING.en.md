@@ -37,14 +37,17 @@ wails build -nsis
 
 The installer is typically `build/bin/SkillsManager-<arch>-installer.exe`.
 
-## Tests
+## Tests and formatting
 
-Before you send a change:
+Before you commit, format Go code, then run tests:
 
 ```bash
+gofmt -w .
 go test ./...
 cd frontend && pnpm test
 ```
+
+The frontend has no separate formatter; match the style of nearby files.
 
 Symlink tests may `Skip` without link privilege. Do not hand-edit `frontend/wailsjs/` (Wails generates it).
 
