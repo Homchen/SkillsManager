@@ -22,8 +22,8 @@ type fileRecord struct {
 }
 
 type fileData struct {
-	Version int                     `json:"version"`
-	Skills  map[string]fileRecord   `json:"skills"`
+	Version int                   `json:"version"`
+	Skills  map[string]fileRecord `json:"skills"`
 }
 
 // DefaultPath returns ~/.skillsmanager/skills/skill-usage.json.

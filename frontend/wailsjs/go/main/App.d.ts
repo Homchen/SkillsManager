@@ -111,6 +111,8 @@ export function SetCollapsedSkillGroups(arg1:Array<string>):Promise<void>;
 
 export function SetConflictFileChoice(arg1:string,arg2:string,arg3:string,arg4:string):Promise<domain.OrganizePlan>;
 
+export function SetLaunchElevated(arg1:boolean):Promise<void>;
+
 export function SetSkillDefaultLanguage(arg1:string,arg2:string):Promise<void>;
 
 export function SetSkillGroup(arg1:string,arg2:string):Promise<void>;

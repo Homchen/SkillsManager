@@ -82,6 +82,9 @@ import {formatUsageLabel} from '../lib/skillUsage'
 import {rootLayoutSkillCount, shouldPromptRootLayoutMigrate} from '../lib/rootLayout'
 import {getSkillAvatarTheme} from '../lib/skillAvatar'
 import {getToolBadge} from '../lib/toolBadge'
+import {notifyPageError} from '../lib/appToast'
+import {isAdminElevationPrompt} from '../lib/elevationPrompt'
+import ElevationSettingsButton from '../components/ElevationSettingsButton'
 
 function parseSkillsLayout(value: unknown): SkillsLayout {
   return value === 'grouped' ? 'grouped' : 'flat'
@@ -95,6 +98,8 @@ function isIssueStatus(status: SkillEntry['status']): boolean {
 type Props = {
   onOpenEditor: (skillId: string) => void
   onOrganize: () => void
+  /** 打开设置里的「以后都用管理员启动」 */
+  onOpenElevationSettings?: () => void
   /** 递增时重新拉取列表（例如从一键整理返回） */
   reloadToken?: number
   /** 当前是否为技能页可见状态（用于启停拖入导入） */
@@ -219,6 +224,7 @@ function buildSections(
 export default function SkillsPage({
   onOpenEditor,
   onOrganize,
+  onOpenElevationSettings,
   reloadToken = 0,
   active = true,
 }: Props) {
@@ -304,7 +310,15 @@ export default function SkillsPage({
   /** 外部文件拖入页面期间（尚未松开） */
   const [fileDragOver, setFileDragOver] = useState(false)
   const [importReport, setImportReport] = useState<ImportSkillsResult | null>(null)
-  const {toast, showToast, dismissToast} = useAppToast()
+  const {toasts, showToast, dismissToast} = useAppToast()
+  const flashError = useCallback(
+    (message: string) => notifyPageError(message, showToast, setError),
+    [showToast],
+  )
+  const flashTrashError = useCallback(
+    (message: string) => notifyPageError(message, showToast, setTrashError),
+    [showToast],
+  )
   const [confirmDialog, setConfirmDialog] = useState<
     | {kind: 'delete-skill'; skill: SkillEntry}
     | {kind: 'delete-skills-batch'}
@@ -407,19 +421,19 @@ export default function SkillsPage({
       }
     } catch (e) {
       if (gen !== loadGenRef.current) return
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     } finally {
       if (gen === loadGenRef.current) {
         setLoading(false)
       }
     }
-  }, [])
+  }, [flashError])
 
   async function persistCollapsedGroups(next: Set<string>) {
     try {
       await SetCollapsedSkillGroups([...next])
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -458,7 +472,7 @@ export default function SkillsPage({
     try {
       await SetSkillsLayout(next)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -1223,7 +1237,7 @@ export default function SkillsPage({
           setConfirmDialog(null)
           await load()
           if (failures.length > 0) {
-            setError(
+            flashError(
               `批量删除：成功 ${deleted} · 失败 ${failures.length}。${failures
                 .slice(0, 3)
                 .join('；')}`,
@@ -1256,7 +1270,7 @@ export default function SkillsPage({
         confirmDialog.kind === 'purge-trash'
       ) {
         setConfirmDialog(null)
-        setTrashError(msg)
+        flashTrashError(msg)
       } else {
         setConfirmError(msg)
       }
@@ -1277,7 +1291,7 @@ export default function SkillsPage({
     try {
       const ok = await ClipboardSetText(skillId)
       if (!ok) {
-        setError('复制技能 ID 失败')
+        flashError('复制技能 ID 失败')
         return
       }
       if (copyFeedbackTimer.current != null) {
@@ -1289,7 +1303,7 @@ export default function SkillsPage({
         copyFeedbackTimer.current = null
       }, 1500)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -1345,13 +1359,13 @@ export default function SkillsPage({
     setOpenMenuId(null)
     const path = skill.hubPath?.trim()
     if (!path) {
-      setError('无法打开：该技能在源仓中无路径')
+      flashError('无法打开：该技能在源仓中无路径')
       return
     }
     try {
       await OpenFolder(path)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -1377,7 +1391,7 @@ export default function SkillsPage({
       }
       if (selectMode) exitSelectMode()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     } finally {
       setExporting(false)
     }
@@ -1386,7 +1400,7 @@ export default function SkillsPage({
   function exportOneSkill(skill: SkillEntry) {
     if (!skill.hubPath?.trim()) {
       setOpenMenuId(null)
-      setError('无法导出：该技能在源仓中无路径')
+      flashError('无法导出：该技能在源仓中无路径')
       return
     }
     void exportSkillIds([skill.id])
@@ -1694,7 +1708,7 @@ export default function SkillsPage({
         setAssignBatch(false)
         await load()
         if (failures.length > 0) {
-          setError(
+          flashError(
             `批量分组：成功 ${moved} · 跳过 ${skipped} · 失败 ${failures.length}。${failures.slice(0, 3).join('；')}`,
           )
         }
@@ -1828,7 +1842,7 @@ export default function SkillsPage({
       const items = await ListTrash()
       setTrashItems((items ?? []) as TrashItem[])
     } catch (e) {
-      setTrashError(e instanceof Error ? e.message : String(e))
+      flashTrashError(e instanceof Error ? e.message : String(e))
     } finally {
       setTrashLoading(false)
     }
@@ -1858,7 +1872,7 @@ export default function SkillsPage({
         openConfirm({kind: 'restore-overwrite', item})
         return
       }
-      setTrashError(msg)
+      flashTrashError(msg)
     }
   }
 
@@ -1908,7 +1922,7 @@ export default function SkillsPage({
     const failures: string[] = []
     const skillById = new Map(skills.map((s) => [s.id, s]))
     const needAdminMsg =
-      '需要管理员权限才能创建符号链接，请在设置中点击「以管理员身份重启」'
+      '需要管理员权限才能创建符号链接，请在设置中打开「以后都用管理员启动」'
     try {
       // 预判是否有实际改动；未提权时整次拦截并留在对话框内提示（勿静默关闭）
       let pendingChanges = 0
@@ -1969,7 +1983,7 @@ export default function SkillsPage({
       setBatchEnableOpen(false)
       await load()
       if (failures.length > 0) {
-        setError(
+        flashError(
           `批量启用：新建 ${linked} · 移除 ${unlinked} · 跳过 ${skipped} · 失败 ${failures.length}。${failures.slice(0, 3).join('；')}`,
         )
       }
@@ -2184,6 +2198,19 @@ export default function SkillsPage({
     layout === 'grouped' ? sections.length === 0 : filtered.length === 0
   const pendingRootLayoutCount = rootLayoutSkillCount(skills)
 
+  function openElevationSettingsFromHere() {
+    setRootMigrateOpen(false)
+    setRootMigrateError('')
+    setBatchEnableOpen(false)
+    setBatchEnableError('')
+    setEnableOpen(false)
+    setEnableSkill(null)
+    setEnableError('')
+    setBulkOpen(false)
+    setBulkError('')
+    onOpenElevationSettings?.()
+  }
+
   function skipRootLayoutMigrate() {
     if (rootMigrating) return
     rootLayoutSkippedRef.current = true
@@ -2206,7 +2233,7 @@ export default function SkillsPage({
 
   return (
     <div className={selectMode ? 'skills-page is-selecting' : 'skills-page'}>
-      <AppToast toast={toast} onDismiss={dismissToast} />
+      <AppToast toasts={toasts} onDismiss={dismissToast} />
       <div className="page-sticky-header">
         <div className="page-toolbar">
           <div className="search-input-wrapper">
@@ -2418,7 +2445,14 @@ export default function SkillsPage({
         </div>
       </div>
 
-      {error ? <div className="error-banner">{error}</div> : null}
+      {error && isAdminElevationPrompt(error) ? (
+        <div className="error-banner error-banner-with-action">
+          <span>{error}</span>
+          {onOpenElevationSettings ? (
+            <ElevationSettingsButton compact onClick={openElevationSettingsFromHere} />
+          ) : null}
+        </div>
+      ) : null}
       {importing ? <div className="info-banner">正在导入 skill…</div> : null}
       {fileDragOver && !importing ? (
         <div className="info-banner skills-drop-hint" role="status">
@@ -2507,6 +2541,12 @@ export default function SkillsPage({
             )}
             {batchEnableError ? <div className="dialog-error">{batchEnableError}</div> : null}
             <div className="dialog-actions">
+              {isAdminElevationPrompt(batchEnableError) && onOpenElevationSettings ? (
+                <ElevationSettingsButton
+                  disabled={batchEnabling}
+                  onClick={openElevationSettingsFromHere}
+                />
+              ) : null}
               <button
                 type="button"
                 className="btn"
@@ -2669,6 +2709,12 @@ export default function SkillsPage({
                 {formatEnableDelta(enableLinkDelta.add, enableLinkDelta.remove)}
               </p>
               <div className="dialog-actions">
+                {isAdminElevationPrompt(enableError) && onOpenElevationSettings ? (
+                  <ElevationSettingsButton
+                    disabled={enabling}
+                    onClick={openElevationSettingsFromHere}
+                  />
+                ) : null}
                 <button
                   type="button"
                   className="btn"
@@ -2946,6 +2992,14 @@ export default function SkillsPage({
                 ) : null}
 
                 {bulkError ? <div className="dialog-error">{bulkError}</div> : null}
+                {isAdminElevationPrompt(bulkError) && onOpenElevationSettings ? (
+                  <div className="elevation-prompt-action">
+                    <ElevationSettingsButton
+                      disabled={bulkBusy}
+                      onClick={openElevationSettingsFromHere}
+                    />
+                  </div>
+                ) : null}
 
                 {bulkResult ? (
                   <div
@@ -3518,7 +3572,9 @@ export default function SkillsPage({
               </button>
             </header>
             <div className="trash-dialog-body">
-              {trashError ? <div className="error-banner">{trashError}</div> : null}
+              {trashError && isAdminElevationPrompt(trashError) ? (
+                <div className="error-banner">{trashError}</div>
+              ) : null}
               {trashLoading ? <p className="muted">加载中…</p> : null}
               {!trashLoading && trashItems.length === 0 ? (
                 <div className="trash-empty">
@@ -3927,6 +3983,12 @@ export default function SkillsPage({
               >
                 本次跳过
               </button>
+              {onOpenElevationSettings ? (
+                <ElevationSettingsButton
+                  disabled={rootMigrating}
+                  onClick={openElevationSettingsFromHere}
+                />
+              ) : null}
               <button
                 type="button"
                 className="btn btn-primary"

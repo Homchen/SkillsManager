@@ -215,7 +215,7 @@ OpenCode target 示例：
 }
 ```
 
-OpenCode 在启动时自动加载 `~/.config/opencode/plugins/` 下直接存放的 `.js` / `.ts` 插件。插件应捕获自身旁路逻辑的异常，避免干扰 Agent 工具调用；安装或卸载后需重启 OpenCode。
+OpenCode 在启动时自动加载 `~/.config/opencode/plugins/` 下直接存放的 `.js` / `.ts` 插件。托管插件是单个自包含文件，不依赖 `@opencode/plugin`。V2 读取默认导出的 `id` 与 `setup(ctx)`，并用 `ctx.tool.hook("execute.before", …)` 统计；V1（1.18.29+）读取同文件的 `server()`，使用返回的 `tool.execute.before`。V2 的 `skill` 工具入参是 `{ id }`，插件同时兼容 `name` / `skill` / `skill_name`。插件应捕获自身旁路逻辑的异常，避免干扰 Agent 工具调用；安装或卸载后需重启 OpenCode。
 
 ## 向本仓库添加官方 Agent（清单）
 

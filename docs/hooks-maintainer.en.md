@@ -215,7 +215,7 @@ OpenCode target example:
 }
 ```
 
-OpenCode automatically loads `.js` / `.ts` plugins placed directly under `~/.config/opencode/plugins/` at startup. Plugins should catch their own bypass-path errors so they do not interfere with Agent tool calls. Restart OpenCode after install or uninstall.
+OpenCode automatically loads `.js` / `.ts` plugins placed directly under `~/.config/opencode/plugins/` at startup. The managed plugin is a single self-contained file and does not depend on `@opencode/plugin`. V2 reads the default export’s `id` and `setup(ctx)`, and records usage with `ctx.tool.hook("execute.before", …)`. V1 (1.18.29+) reads `server()` on the same file and uses the returned `tool.execute.before` hook. The V2 `skill` tool input is `{ id }`; the plugin also accepts `name` / `skill` / `skill_name`. Plugins should catch their own bypass-path errors so they do not interfere with Agent tool calls. Restart OpenCode after install or uninstall.
 
 ## Adding an official Agent to this repo (checklist)
 

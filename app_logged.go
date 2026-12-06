@@ -392,3 +392,9 @@ func (a *App) IsElevated() bool {
 func (a *App) RequestElevation() error {
 	return applog.Op("RequestElevation", a.inner.RequestElevation)
 }
+
+func (a *App) SetLaunchElevated(enabled bool) error {
+	return applog.Op("SetLaunchElevated", func() error {
+		return a.inner.SetLaunchElevated(enabled)
+	}, "enabled", enabled)
+}

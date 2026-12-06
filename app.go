@@ -38,7 +38,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const errNeedAdmin = "需要管理员权限才能创建符号链接，请在设置中点击「以管理员身份重启」"
+const errNeedAdmin = "需要管理员权限才能创建符号链接，请在设置中打开「以后都用管理员启动」"
 
 const eventDeepScanProgress = "deepscan:progress"
 const eventRestoreOrphanProgress = "restoreorphan:progress"
@@ -128,7 +128,7 @@ func (a *appCore) startup(ctx context.Context) {
 	a.cfg = cfg
 	a.ensureHubReady()
 	a.applyLogging()
-	applog.Info("app start", "elevated", priv.IsElevated(), "logDebug", a.cfg.LogDebug)
+	applog.Info("app start", "elevated", priv.IsElevated(), "launchElevated", a.cfg.LaunchElevated, "logDebug", a.cfg.LogDebug)
 }
 
 func (a *appCore) shutdown(ctx context.Context) {
@@ -318,8 +318,9 @@ func (a *appCore) SaveConfig(cfg config.Config) error {
 		}
 	}
 
-	// Settings UI does not send this field; keep the in-memory tour flag.
+	// Settings UI does not own these fields; keep the in-memory values.
 	cfg.OnboardingCompleted = a.cfg.OnboardingCompleted
+	cfg.LaunchElevated = a.cfg.LaunchElevated
 
 	if err := config.EnsureHubDir(cfg.HubPath); err != nil {
 		return userErr(fmt.Errorf("创建源仓目录失败: %w", err))
@@ -1394,6 +1395,58 @@ func (a *appCore) RestoreOrphanLinks(linkPaths []string) (domain.RestoreOrphanRe
 // IsElevated reports whether the process has administrator privileges.
 func (a *appCore) IsElevated() bool {
 	return priv.IsElevated()
+}
+
+// SetLaunchElevated remembers whether later startups should be administrator.
+// Turning it on while unelevated asks for UAC once. Refusal clears the choice.
+// Later startups use the registered task and do not show UAC.
+func (a *appCore) SetLaunchElevated(enabled bool) error {
+	if goruntime.GOOS != "windows" {
+		return errors.New("仅 Windows 支持以管理员身份启动")
+	}
+	if !enabled {
+		if err := priv.RemoveElevatedLaunchTask(); err != nil {
+			return userErr(err)
+		}
+		prev := a.cfg.LaunchElevated
+		a.cfg.LaunchElevated = false
+		if err := a.persistSettings(); err != nil {
+			a.cfg.LaunchElevated = prev
+			return userErr(err)
+		}
+		return nil
+	}
+	if a.isElevated() {
+		if err := priv.EnsureElevatedLaunchTask(); err != nil {
+			return userErr(err)
+		}
+		prev := a.cfg.LaunchElevated
+		a.cfg.LaunchElevated = true
+		if err := a.persistSettings(); err != nil {
+			a.cfg.LaunchElevated = prev
+			_ = priv.RemoveElevatedLaunchTask()
+			return userErr(err)
+		}
+		return nil
+	}
+
+	prev := a.cfg.LaunchElevated
+	a.cfg.LaunchElevated = true
+	if err := a.persistSettings(); err != nil {
+		a.cfg.LaunchElevated = prev
+		return userErr(err)
+	}
+	if err := priv.RequestElevation(); err != nil {
+		if priv.IsElevationDenied(err) {
+			a.cfg.LaunchElevated = false
+			_ = a.persistSettings()
+		} else {
+			a.cfg.LaunchElevated = prev
+			_ = a.persistSettings()
+		}
+		return userErr(err)
+	}
+	return nil
 }
 
 // RequestElevation relaunches the app with UAC elevation (Windows). The current

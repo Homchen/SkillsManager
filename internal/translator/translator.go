@@ -46,16 +46,16 @@ var openaiLimiter struct {
 	next time.Time
 }
 
-	type Config struct {
-		Engine                    string
-		TargetLanguage            string
-		MicrosoftTranslatorKey    string
-		MicrosoftTranslatorRegion string
-		OpenAIBaseURL             string
-		OpenAIAPIKey              string
-		OpenAIModel               string
-		OpenAITemperature         float64
-	}
+type Config struct {
+	Engine                    string
+	TargetLanguage            string
+	MicrosoftTranslatorKey    string
+	MicrosoftTranslatorRegion string
+	OpenAIBaseURL             string
+	OpenAIAPIKey              string
+	OpenAIModel               string
+	OpenAITemperature         float64
+}
 
 // Embedded Android app signing key used by the no-subscription Microsoft path
 // (MSTranslatorAndroidApp HMAC for X-MT-Signature).

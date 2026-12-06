@@ -1,22 +1,30 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
+import {
+  APP_TOAST_DURATION_MS,
+  appendToast,
+  dismissToastItem,
+  toastDurationMs,
+  type ToastInput,
+  type ToastItem,
+  type ToastTone,
+} from '../lib/appToast'
 
-export type ToastTone = 'info' | 'success' | 'warn' | 'error'
-export type ToastState = {message: string; tone: ToastTone}
-
-export const APP_TOAST_DURATION_MS = 1500
+export type {ToastInput, ToastItem, ToastTone}
+export {APP_TOAST_DURATION_MS, toastDurationMs}
 
 type AppToastProps = {
-  toast: ToastState | null
-  onDismiss: () => void
-  durationMs?: number
+  toasts: ToastItem[]
+  onDismiss: (id: string) => void
 }
 
-export function AppToast({
-  toast,
-  onDismiss,
-  durationMs = APP_TOAST_DURATION_MS,
-}: AppToastProps) {
+type ToastItemViewProps = {
+  toast: ToastItem
+  onDismiss: (id: string) => void
+}
+
+function ToastItemView({toast, onDismiss}: ToastItemViewProps) {
   const timerRef = useRef<number | null>(null)
+  const durationMs = toastDurationMs(toast.tone, toast.message)
 
   const clearTimer = useCallback(() => {
     if (timerRef.current == null) return
@@ -28,20 +36,14 @@ export function AppToast({
     clearTimer()
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null
-      onDismiss()
+      onDismiss(toast.id)
     }, durationMs)
-  }, [clearTimer, durationMs, onDismiss])
+  }, [clearTimer, durationMs, onDismiss, toast.id])
 
   useEffect(() => {
-    if (!toast) {
-      clearTimer()
-      return
-    }
     startTimer()
     return clearTimer
-  }, [toast, startTimer, clearTimer])
-
-  if (!toast) return null
+  }, [startTimer, clearTimer])
 
   return (
     <div
@@ -56,9 +58,35 @@ export function AppToast({
   )
 }
 
-export function useAppToast(durationMs = APP_TOAST_DURATION_MS) {
-  const [toast, setToast] = useState<ToastState | null>(null)
-  const dismissToast = useCallback(() => setToast(null), [])
-  const showToast = useCallback((next: ToastState) => setToast(next), [])
-  return {toast, showToast, dismissToast, durationMs}
+export function AppToast({toasts, onDismiss}: AppToastProps) {
+  if (toasts.length === 0) return null
+
+  return (
+    <div className="app-toast-stack">
+      {toasts.map((toast) => (
+        <ToastItemView key={toast.id} toast={toast} onDismiss={onDismiss} />
+      ))}
+    </div>
+  )
+}
+
+export function useAppToast() {
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const seqRef = useRef(0)
+
+  const dismissToast = useCallback((id?: string) => {
+    setToasts((prev) => dismissToastItem(prev, id))
+  }, [])
+
+  const showToast = useCallback((next: ToastInput) => {
+    seqRef.current += 1
+    const item: ToastItem = {
+      id: `toast-${seqRef.current}`,
+      message: next.message,
+      tone: next.tone,
+    }
+    setToasts((prev) => appendToast(prev, item))
+  }, [])
+
+  return {toasts, showToast, dismissToast}
 }

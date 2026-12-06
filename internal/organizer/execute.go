@@ -120,7 +120,7 @@ func executeAction(action domain.OrganizeAction, plan domain.OrganizePlan, cfg c
 			return err
 		}
 		hub := existingHubSkillPath(cfg.HubPath, action, hubTarget)
-			return execMergeConflict(action, plan, hub, cfg, tr)
+		return execMergeConflict(action, plan, hub, cfg, tr)
 	default:
 		return fmt.Errorf("未知动作类型: %s", action.Type)
 	}
@@ -410,15 +410,15 @@ func execMergeConflict(action domain.OrganizeAction, plan domain.OrganizePlan, h
 		}
 		return fmt.Errorf("拒绝删除未合并的真实副本：%s", src)
 	}
-		for path := range linkTargets {
-			// 深度扫描 orphan / 非工具目录：合并后不在原路径建 symlink（与 move_to_hub 一致）。
-			if !sourceNeedsToolRelink(path, cfg) {
-				continue
-			}
-			if err := linker.EnsureSymlink(path, hub); err != nil {
-				return fmt.Errorf("创建符号链接失败 %s: %w", path, err)
-			}
+	for path := range linkTargets {
+		// 深度扫描 orphan / 非工具目录：合并后不在原路径建 symlink（与 move_to_hub 一致）。
+		if !sourceNeedsToolRelink(path, cfg) {
+			continue
 		}
+		if err := linker.EnsureSymlink(path, hub); err != nil {
+			return fmt.Errorf("创建符号链接失败 %s: %w", path, err)
+		}
+	}
 	return nil
 }
 

@@ -19,6 +19,7 @@ import {
   RevealInFolder,
   SaveConfig,
   SelectDirectory,
+  SetLaunchElevated,
   TranslateSkillDescription,
 } from '../../wailsjs/go/main/App'
 import type {config} from '../../wailsjs/go/models'
@@ -66,6 +67,7 @@ import {
   type SettingsFieldId,
   type SettingsSaveIssue,
 } from '../lib/settingsSave'
+import {notifyPageError} from '../lib/appToast'
 
 type AppConfig = config.Config
 type ToolMapping = config.ToolMapping
@@ -137,6 +139,8 @@ function getTemperatureSemantic(temp: number) {
 
 type Props = {
   onReplayOnboarding?: () => void
+  /** Increments when another page asks to show 「以后都用管理员启动」. */
+  elevationFocusTick?: number
 }
 
 export type SettingsPageHandle = {
@@ -196,17 +200,25 @@ function getFieldTab(field: SettingsFieldId): SettingsTabId {
 }
 
 const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage(
-  {onReplayOnboarding},
+  {onReplayOnboarding, elevationFocusTick = 0},
   ref,
 ) {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>('general')
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(
+    elevationFocusTick ? 'system' : 'general',
+  )
   const [cfg, setCfg] = useState<AppConfig | null>(null)
   const [savedSnapshot, setSavedSnapshot] = useState('')
   const [elevated, setElevated] = useState<boolean | null>(null)
   const [elevating, setElevating] = useState(false)
+  const [launchElevated, setLaunchElevated] = useState(false)
+  const [launchBusy, setLaunchBusy] = useState(false)
+  const [elevationFlash, setElevationFlash] = useState(false)
   const [error, setError] = useState('')
-  const [status, setStatus] = useState('')
-  const {toast, showToast, dismissToast} = useAppToast()
+  const {toasts, showToast, dismissToast} = useAppToast()
+  const flashError = useCallback(
+    (message: string) => notifyPageError(message, showToast, setError),
+    [showToast],
+  )
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [editingToolIndex, setEditingToolIndex] = useState<number | null>(null)
@@ -286,6 +298,9 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
       } as AppConfig
       setCfg(next)
       setSavedSnapshot(configSnapshot(next))
+      setLaunchElevated(
+        Boolean((loaded as AppConfig & {launchElevated?: boolean}).launchElevated),
+      )
       setElevated(Boolean(elev))
       setLogsDir(dir || '')
       setEditingToolIndex(null)
@@ -308,15 +323,30 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
 
   const reloadFromDisk = useCallback(async () => {
     setError('')
-    setStatus('')
     try {
       const [loaded, elev, dir] = await Promise.all([ReloadConfig(), IsElevated(), LogsDir()])
       applyLoadedConfig(loaded, Boolean(elev), dir || '')
       showToast({message: '已从本地配置文件重新加载', tone: 'success'})
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     }
-  }, [applyLoadedConfig, showToast])
+  }, [applyLoadedConfig, flashError, showToast])
+
+  useEffect(() => {
+    if (!elevationFocusTick || loading || !cfg) return
+    setActiveTab('system')
+    setElevationFlash(true)
+    const scrollTimer = window.setTimeout(() => {
+      document
+        .querySelector<HTMLElement>('[data-settings-field="launchElevated"]')
+        ?.scrollIntoView({block: 'center'})
+    }, 50)
+    const flashTimer = window.setTimeout(() => setElevationFlash(false), 1800)
+    return () => {
+      window.clearTimeout(scrollTimer)
+      window.clearTimeout(flashTimer)
+    }
+  }, [elevationFocusTick, loading, cfg])
 
   useEffect(() => {
     void load()
@@ -348,7 +378,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
       i === index ? ({...t, ...patch} as ToolMapping) : t,
     )
     setCfg({...cfg, tools} as AppConfig)
-    setStatus('')
   }
 
   async function addTool() {
@@ -370,9 +399,8 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
       } as AppConfig)
       setActiveTab('tools')
       setEditingToolIndex(nextIndex)
-      setStatus('')
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     }
   }
 
@@ -386,7 +414,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
       if (cur > index) return cur - 1
       return cur
     })
-    setStatus('')
   }
 
   async function pickHubPath() {
@@ -396,9 +423,8 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
       const dir = await SelectDirectory('选择源仓文件夹', cfg.hubPath ?? '')
       if (!dir) return
       setCfg({...cfg, hubPath: dir} as AppConfig)
-      setStatus('')
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     }
   }
 
@@ -411,7 +437,7 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
       if (!dir) return
       updateTool(index, {path: dir})
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     }
   }
 
@@ -420,21 +446,21 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
     try {
       await OpenLogsFolder()
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     }
   }
 
   async function openFolder(path: string) {
     const p = path.trim()
     if (!p) {
-      setError('请先填写路径')
+      flashError('请先填写路径')
       return
     }
     setError('')
     try {
       await OpenFolder(p)
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     }
   }
 
@@ -453,33 +479,35 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
   async function exportTool(toolId: string) {
     const id = toolId.trim()
     if (!id) {
-      setError('工具缺少 ID')
+      flashError('工具缺少 ID')
       return
     }
     setExportingToolId(id)
     setError('')
-    setStatus('')
     try {
       const res = await ExportToolSkills(id)
       const skip = res.skipped > 0 ? `（跳过 ${res.skipped}）` : ''
-      setStatus(`已导出 ${res.exported} 个 skill → ${res.zipPath}${skip}`)
+      showToast({
+        message: `已导出 ${res.exported} 个 skill → ${res.zipPath}${skip}`,
+        tone: 'success',
+      })
       try {
         await RevealInFolder(res.zipPath)
       } catch (e) {
-        setStatus(
-          `已导出 ${res.exported} 个 skill → ${res.zipPath}${skip}；无法打开所在位置：${errMsg(e)}`,
-        )
+        showToast({
+          message: `无法打开所在位置：${errMsg(e)}`,
+          tone: 'warn',
+        })
       }
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     } finally {
       setExportingToolId(null)
     }
   }
 
   function revealSaveIssue(issue: SettingsSaveIssue) {
-    setError(issue.message)
-    setStatus('')
+    flashError(issue.message)
     logClientWarn('settings save blocked', issue.message)
     const targetTab = getFieldTab(issue.field)
     setActiveTab(targetTab)
@@ -526,7 +554,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
 
     setSaving(true)
     setError('')
-    setStatus('')
     try {
       const payload = {
         ...cfg,
@@ -559,15 +586,14 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
         setSavedSnapshot(configSnapshot(payload))
       }
       setEditingToolIndex(null)
-      setStatus('设置已保存成功')
+      showToast({message: '设置已保存成功', tone: 'success'})
       return true
     } catch (e) {
       const mapped = mapSaveConfigError(errMsg(e))
       if (mapped) {
         revealSaveIssue(mapped)
       } else {
-        setError(errMsg(e))
-        setStatus('')
+        flashError(errMsg(e))
       }
       return false
     } finally {
@@ -679,15 +705,46 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
   const usesMicrosoft = translationEngine === 'microsoft'
   const usesOpenAICompatible = translationEngine === 'openai_compatible'
 
+  async function toggleLaunchElevated(next: boolean) {
+    const previous = launchElevated
+    setLaunchElevated(next)
+    setLaunchBusy(true)
+    setError('')
+    try {
+      await SetLaunchElevated(next)
+      setElevated(await IsElevated())
+      showToast({
+        message: next
+          ? '已记住：以后启动会直接以管理员身份运行'
+          : '已取消：下次启动恢复为普通权限',
+        tone: 'success',
+      })
+    } catch (e) {
+      setError(errMsg(e))
+      try {
+        const loaded = await GetConfig()
+        setLaunchElevated(
+          Boolean((loaded as AppConfig & {launchElevated?: boolean}).launchElevated),
+        )
+      } catch {
+        setLaunchElevated(previous)
+      }
+    } finally {
+      setLaunchBusy(false)
+    }
+  }
+
   async function requestElevation() {
     setElevating(true)
     setError('')
-    setStatus('')
     try {
       await RequestElevation()
       const elev = await IsElevated()
       setElevated(elev)
-      setStatus(elev ? '已处于管理员模式' : '提权未完成')
+      showToast({
+        message: elev ? '已处于管理员模式' : '提权未完成',
+        tone: elev ? 'success' : 'warn',
+      })
     } catch (e) {
       setError(errMsg(e))
     } finally {
@@ -699,7 +756,7 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
 
   return (
     <div className="settings-page">
-      <AppToast toast={toast} onDismiss={dismissToast} />
+      <AppToast toasts={toasts} onDismiss={dismissToast} />
       {/* 迁移源仓确认弹窗 */}
       {migratePrompt ? (
         <div className="dialog-backdrop" role="presentation">
@@ -846,7 +903,7 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
         </div>
       </header>
 
-      {/* 状态消息与错误横幅 */}
+      {/* 提权相关错误保留横幅，其余操作反馈走气泡 */}
       {error ? (
         <div className="error-banner settings-banner-notice" role="alert">
           <IconShieldAlert size={18} />
@@ -859,13 +916,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
           >
             <IconX size={15} />
           </button>
-        </div>
-      ) : null}
-
-      {status ? (
-        <div className="settings-status-banner" role="status">
-          <IconCheck size={16} />
-          <span>{status}</span>
         </div>
       ) : null}
 
@@ -952,7 +1002,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                       value={cfg.hubPath ?? ''}
                       onChange={(e) => {
                         setCfg({...cfg, hubPath: e.target.value} as AppConfig)
-                        setStatus('')
                       }}
                       placeholder="%USERPROFILE%\.skillsmanager\skills"
                     />
@@ -1035,7 +1084,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                           ...cfg,
                           trashRetentionDays: Number(e.target.value),
                         } as AppConfig)
-                        setStatus('')
                       }}
                     />
                     <span className="settings-unit-text">天</span>
@@ -1048,7 +1096,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                           className={`settings-chip ${(cfg.trashRetentionDays ?? 7) === d ? 'is-active' : ''}`}
                           onClick={() => {
                             setCfg({...cfg, trashRetentionDays: d} as AppConfig)
-                            setStatus('')
                           }}
                         >
                           {d} 天
@@ -1400,7 +1447,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                           className={`settings-engine-card ${isSelected ? 'is-selected' : ''}`}
                           onClick={() => {
                             setCfg({...cfg, translationEngine: engine.value} as AppConfig)
-                            setStatus('')
                           }}
                         >
                           <div className="settings-engine-radio">
@@ -1438,7 +1484,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                         ...cfg,
                         translationTargetLanguage: val,
                       } as AppConfig)
-                      setStatus('')
                     }}
                     prefixIcon={<IconLanguages size={15} />}
                     options={SKILL_LANGUAGES.map((language) => ({
@@ -1484,7 +1529,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                                 ...cfg,
                                 microsoftTranslatorKey: e.target.value,
                               } as AppConfig)
-                              setStatus('')
                             }}
                             placeholder="输入 Azure 32 位订阅密钥"
                           />
@@ -1510,7 +1554,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                             ...cfg,
                             microsoftTranslatorRegion: e.target.value,
                           } as AppConfig)
-                          setStatus('')
                         }}
                         placeholder="例如 eastasia, global"
                       />
@@ -1547,7 +1590,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                           value={cfg.openAIBaseURL ?? 'https://api.openai.com/v1'}
                           onChange={(e) => {
                             setCfg({...cfg, openAIBaseURL: e.target.value} as AppConfig)
-                            setStatus('')
                             setTestResult(null)
                           }}
                           placeholder="https://api.openai.com/v1"
@@ -1567,7 +1609,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                           value={cfg.openAIModel ?? 'gpt-5.6-terra'}
                           onChange={(e) => {
                             setCfg({...cfg, openAIModel: e.target.value} as AppConfig)
-                            setStatus('')
                             setTestResult(null)
                           }}
                           placeholder="例如 deepseek-chat, gpt-4o-mini"
@@ -1592,7 +1633,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                             value={cfg.openAIAPIKey ?? ''}
                             onChange={(e) => {
                               setCfg({...cfg, openAIAPIKey: e.target.value} as AppConfig)
-                              setStatus('')
                               setTestResult(null)
                             }}
                             placeholder="sk-…"
@@ -1656,7 +1696,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                                       ...cfg,
                                       openAITemperature: Number(e.target.value),
                                     } as AppConfig)
-                                    setStatus('')
                                     setTestResult(null)
                                   }}
                                 />
@@ -1784,6 +1823,31 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                     </button>
                   </div>
                 )}
+
+                <div
+                  className={`settings-log-toggle-row${elevationFlash ? ' is-target' : ''}`}
+                  data-settings-field="launchElevated"
+                  style={{marginTop: 16}}
+                >
+                  <div>
+                    <strong>以后都用管理员启动</strong>
+                    <p className="muted" style={{margin: '2px 0 0', fontSize: '13px'}}>
+                      勾选后，之后每次打开都会直接以管理员身份运行，不再弹出用户账户控制。第一次勾选需要确认一次授权，用来记住这个选择。取消勾选后，下次启动恢复为普通权限。
+                    </p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={launchElevated}
+                      disabled={launchBusy || elevated === null}
+                      aria-checked={launchElevated}
+                      aria-label="以后都用管理员启动"
+                      onChange={(e) => void toggleLaunchElevated(e.target.checked)}
+                    />
+                    <span className="switch-ui" aria-hidden="true" />
+                  </label>
+                </div>
               </div>
 
               {/* 诊断日志 */}
@@ -1816,7 +1880,6 @@ const SettingsPage = forwardRef<SettingsPageHandle, Props>(function SettingsPage
                         aria-checked={Boolean(cfg.logDebug)}
                         onChange={(e) => {
                           setCfg({...cfg, logDebug: e.target.checked} as AppConfig)
-                          setStatus('')
                         }}
                       />
                       <span className="switch-ui" aria-hidden="true" />

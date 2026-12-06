@@ -65,6 +65,10 @@ type Config struct {
 	OpenAIModel               string                  `json:"openAIModel,omitempty"`
 	OpenAITemperature         float64                 `json:"openAITemperature"`
 	LogDebug                  bool                    `json:"logDebug,omitempty"`
+	// LaunchElevated remembers a Windows choice to start as administrator.
+	// The executable manifest stays asInvoker. A per-user scheduled task,
+	// registered while elevated, performs later launches without a UAC prompt.
+	LaunchElevated bool `json:"launchElevated,omitempty"`
 	// OnboardingCompleted is true after the first-run tour is skipped or finished.
 	// Missing from older settings.json files; Load treats absence as true so
 	// existing installs are not interrupted.

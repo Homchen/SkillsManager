@@ -61,6 +61,26 @@ export function conflictSkillNeedsAttention(c: ConflictSkillLike): boolean {
   )
 }
 
+/**
+ * 从 currentId 的下一项起（到末尾后绕回开头）找下一个仍待决议的冲突 skill。
+ * 不含当前项；没有则返回 null。
+ */
+export function nextAttentionConflictId(
+  conflicts: ReadonlyArray<ConflictSkillLike & {skillId: string}>,
+  currentId: string,
+): string | null {
+  const n = conflicts.length
+  if (n === 0) return null
+  const start = conflicts.findIndex((c) => c.skillId === currentId)
+  const offset = start < 0 ? 0 : start + 1
+  const span = start < 0 ? n : n - 1
+  for (let i = 0; i < span; i++) {
+    const c = conflicts[(offset + i) % n]
+    if (conflictSkillNeedsAttention(c)) return c.skillId
+  }
+  return null
+}
+
 /** 本轮 both_diff 已全部决议且仍有后续轮次待应用 */
 export function conflictRoundNeedsApply(c: ConflictSkillLike | null): boolean {
   if (!c || c.userSkipped) return false

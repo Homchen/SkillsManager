@@ -218,6 +218,10 @@ export function SetConflictFileChoice(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SetConflictFileChoice'](arg1, arg2, arg3, arg4);
 }
 
+export function SetLaunchElevated(arg1) {
+  return window['go']['main']['App']['SetLaunchElevated'](arg1);
+}
+
 export function SetSkillDefaultLanguage(arg1, arg2) {
   return window['go']['main']['App']['SetSkillDefaultLanguage'](arg1, arg2);
 }

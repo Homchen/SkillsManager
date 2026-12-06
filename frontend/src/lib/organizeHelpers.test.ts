@@ -5,6 +5,7 @@ import {
   conflictFilesReady,
   conflictRoundNeedsApply,
   conflictSkillNeedsAttention,
+  nextAttentionConflictId,
   detectToolFromPath,
   errMsg,
   filterActionSectionsByQuery,
@@ -193,6 +194,52 @@ describe('conflictSkillNeedsAttention', () => {
         }),
       ),
     ).toBe(false)
+  })
+})
+
+describe('nextAttentionConflictId', () => {
+  const pending = (skillId: string): ConflictSkillLike & {skillId: string} => ({
+    skillId,
+    files: [{status: 'both_diff'}],
+    index: 1,
+    total: 1,
+  })
+  const decided = (skillId: string): ConflictSkillLike & {skillId: string} => ({
+    skillId,
+    files: [{status: 'both_diff', choice: 'keep_a'}],
+    index: 1,
+    total: 1,
+  })
+  const skipped = (skillId: string): ConflictSkillLike & {skillId: string} => ({
+    ...pending(skillId),
+    userSkipped: true,
+  })
+
+  it('returns the next skill that still needs a decision', () => {
+    expect(
+      nextAttentionConflictId([pending('a'), pending('b'), pending('c')], 'a'),
+    ).toBe('b')
+  })
+
+  it('skips decided and user-skipped skills', () => {
+    expect(
+      nextAttentionConflictId([pending('a'), decided('b'), skipped('c'), pending('d')], 'a'),
+    ).toBe('d')
+  })
+
+  it('wraps to an earlier pending skill when nothing later needs attention', () => {
+    expect(
+      nextAttentionConflictId([pending('a'), decided('b'), pending('c')], 'c'),
+    ).toBe('a')
+  })
+
+  it('returns null when no other skill needs attention', () => {
+    expect(nextAttentionConflictId([pending('a'), decided('b'), skipped('c')], 'a')).toBe(null)
+    expect(nextAttentionConflictId([], 'a')).toBe(null)
+  })
+
+  it('scans from the start when current id is missing', () => {
+    expect(nextAttentionConflictId([decided('a'), pending('b')], 'missing')).toBe('b')
   })
 })
 

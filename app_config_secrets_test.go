@@ -72,14 +72,19 @@ func TestSaveConfigPreservesOnboardingCompleted(t *testing.T) {
 	a.cfg.OnboardingCompleted = true
 	a.settingsPath = filepath.Join(home, ".skillsmanager", "settings.json")
 
+	a.cfg.LaunchElevated = true
 	incoming := a.cfg
 	incoming.OnboardingCompleted = false
+	incoming.LaunchElevated = false
 	incoming.LogDebug = true
 	if err := a.SaveConfig(incoming); err != nil {
 		t.Fatal(err)
 	}
 	if !a.cfg.OnboardingCompleted {
 		t.Fatal("SaveConfig must not clear onboardingCompleted")
+	}
+	if !a.cfg.LaunchElevated {
+		t.Fatal("SaveConfig must keep launchElevated")
 	}
 	if !a.cfg.LogDebug {
 		t.Fatal("other settings should persist")

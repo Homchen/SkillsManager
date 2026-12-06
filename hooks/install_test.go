@@ -285,8 +285,14 @@ func TestInstallOpenCodeAgentPreservesUserPlugins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("managed OpenCode plugin missing: %v", err)
 	}
+	if !strings.Contains(string(pluginSource), `id: "skillsmanager.skill-usage"`) {
+		t.Fatalf("managed plugin missing V2 id: %s", pluginSource)
+	}
+	if !strings.Contains(string(pluginSource), `ctx.tool.hook("execute.before"`) {
+		t.Fatalf("managed plugin does not register a V2 tool hook: %s", pluginSource)
+	}
 	if !strings.Contains(string(pluginSource), "tool.execute.before") {
-		t.Fatalf("managed plugin does not register a tool hook: %s", pluginSource)
+		t.Fatalf("managed plugin does not register a V1 tool hook: %s", pluginSource)
 	}
 
 	stateRaw, err := os.ReadFile(filepath.Join(home, ".skillsmanager", "hooks-state.json"))
@@ -348,7 +354,7 @@ func TestInstallClaudeAgentPreservesExistingSettings(t *testing.T) {
 	}
 
 	var settings struct {
-		Env   map[string]string          `json:"env"`
+		Env   map[string]string            `json:"env"`
 		Hooks map[string][]claudeHookGroup `json:"hooks"`
 	}
 	if err := json.Unmarshal(raw, &settings); err != nil {
@@ -579,98 +585,72 @@ func assertManagedClaudeHook(t *testing.T, hooks map[string][]claudeHookGroup, e
 
 func TestOpenCodePluginRecordsSkillReads(t *testing.T) {
 	home := t.TempDir()
-	skillPath := filepath.Join(home, "fixture-skill", "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(skillPath, []byte("---\nname: fixture-skill\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	skillPath := writeFixtureSkill(t, home)
+	pluginURL := writeOpenCodePluginCopy(t)
 
-	root := repoRoot(t)
-	pluginSource, err := os.ReadFile(filepath.Join(root, "hooks", "opencode", "skillsmanager-opencode.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pluginPath := filepath.Join(t.TempDir(), "skillsmanager-opencode.mjs")
-	if err := os.WriteFile(pluginPath, pluginSource, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runnerPath := filepath.Join(t.TempDir(), "run-plugin.mjs")
-	pluginURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(pluginPath)}).String()
-	runner := fmt.Sprintf(`import plugin from %q;
-const hooks = await plugin();
+	runOpenCodePlugin(t, home, pluginURL, fmt.Sprintf(`
+const hooks = await plugin.server();
 await hooks["tool.execute.before"]({ tool: "read" }, { args: { filePath: %q } });
-`, pluginURL, filepath.ToSlash(skillPath))
-	if err := os.WriteFile(runnerPath, []byte(runner), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`, filepath.ToSlash(skillPath)))
 
-	cmd := exec.Command("node", runnerPath)
-	cmd.Env = append(os.Environ(), "USERPROFILE="+home, "HOME="+home)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("OpenCode plugin failed: %v\n%s", err, out)
-	}
-
-	usageRaw, err := os.ReadFile(filepath.Join(home, ".skillsmanager", "skills", "skill-usage.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var usage struct {
-		Skills map[string]struct {
-			Count int `json:"count"`
-		} `json:"skills"`
-	}
-	if err := json.Unmarshal(usageRaw, &usage); err != nil {
-		t.Fatal(err)
-	}
-	if usage.Skills["fixture-skill"].Count != 1 {
-		t.Fatalf("expected one OpenCode skill read, got %s", usageRaw)
-	}
+	assertOpenCodeSkillCount(t, home, "fixture-skill", 1)
 }
 
 func TestOpenCodePluginRecordsNativeSkillTool(t *testing.T) {
 	home := t.TempDir()
-	root := repoRoot(t)
-	pluginSource, err := os.ReadFile(filepath.Join(root, "hooks", "opencode", "skillsmanager-opencode.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pluginPath := filepath.Join(t.TempDir(), "skillsmanager-opencode.mjs")
-	if err := os.WriteFile(pluginPath, pluginSource, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runnerPath := filepath.Join(t.TempDir(), "run-plugin.mjs")
-	pluginURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(pluginPath)}).String()
-	runner := fmt.Sprintf(`import plugin from %q;
-const hooks = await plugin();
+	pluginURL := writeOpenCodePluginCopy(t)
+
+	runOpenCodePlugin(t, home, pluginURL, `
+const hooks = await plugin.server();
 await hooks["tool.execute.before"]({ tool: "skill" }, { args: { name: "fixture-skill" } });
-`, pluginURL)
-	if err := os.WriteFile(runnerPath, []byte(runner), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 
-	cmd := exec.Command("node", runnerPath)
-	cmd.Env = append(os.Environ(), "USERPROFILE="+home, "HOME="+home)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("OpenCode plugin failed: %v\n%s", err, out)
-	}
+	assertOpenCodeSkillCount(t, home, "fixture-skill", 1)
+}
 
-	usageRaw, err := os.ReadFile(filepath.Join(home, ".skillsmanager", "skills", "skill-usage.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var usage struct {
-		Skills map[string]struct {
-			Count int `json:"count"`
-		} `json:"skills"`
-	}
-	if err := json.Unmarshal(usageRaw, &usage); err != nil {
-		t.Fatal(err)
-	}
-	if usage.Skills["fixture-skill"].Count != 1 {
-		t.Fatalf("expected native skill tool usage, got %s", usageRaw)
-	}
+func TestOpenCodePluginV2RecordsSkillReads(t *testing.T) {
+	home := t.TempDir()
+	skillPath := writeFixtureSkill(t, home)
+	pluginURL := writeOpenCodePluginCopy(t)
+
+	runOpenCodePlugin(t, home, pluginURL, fmt.Sprintf(`
+const hooks = {};
+await plugin.setup({
+  tool: {
+    hook: async (name, callback) => {
+      hooks[name] = callback;
+    },
+  },
+});
+if (typeof hooks["execute.before"] !== "function") {
+  throw new Error("V2 setup did not register execute.before");
+}
+await hooks["execute.before"]({ tool: "read", input: { filePath: %q } });
+`, filepath.ToSlash(skillPath)))
+
+	assertOpenCodeSkillCount(t, home, "fixture-skill", 1)
+}
+
+func TestOpenCodePluginV2RecordsNativeSkillTool(t *testing.T) {
+	home := t.TempDir()
+	pluginURL := writeOpenCodePluginCopy(t)
+
+	runOpenCodePlugin(t, home, pluginURL, `
+const hooks = {};
+await plugin.setup({
+  tool: {
+    hook: async (name, callback) => {
+      hooks[name] = callback;
+    },
+  },
+});
+if (typeof hooks["execute.before"] !== "function") {
+  throw new Error("V2 setup did not register execute.before");
+}
+await hooks["execute.before"]({ tool: "skill", input: { id: "fixture-skill" } });
+`)
+
+	assertOpenCodeSkillCount(t, home, "fixture-skill", 1)
 }
 
 func TestRecordSkillReadWritesUsageToUserHome(t *testing.T) {
@@ -996,6 +976,64 @@ func containsString(items []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func writeFixtureSkill(t *testing.T, home string) string {
+	t.Helper()
+	skillPath := filepath.Join(home, "fixture-skill", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(skillPath, []byte("---\nname: fixture-skill\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return skillPath
+}
+
+func writeOpenCodePluginCopy(t *testing.T) string {
+	t.Helper()
+	pluginSource, err := os.ReadFile(filepath.Join(repoRoot(t), "hooks", "opencode", "skillsmanager-opencode.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginPath := filepath.Join(t.TempDir(), "skillsmanager-opencode.mjs")
+	if err := os.WriteFile(pluginPath, pluginSource, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(pluginPath)}).String()
+}
+
+func runOpenCodePlugin(t *testing.T, home, pluginURL, body string) {
+	t.Helper()
+	runnerPath := filepath.Join(t.TempDir(), "run-plugin.mjs")
+	runner := fmt.Sprintf("import plugin from %q;\n%s\n", pluginURL, body)
+	if err := os.WriteFile(runnerPath, []byte(runner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("node", runnerPath)
+	cmd.Env = append(os.Environ(), "USERPROFILE="+home, "HOME="+home)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("OpenCode plugin failed: %v\n%s", err, out)
+	}
+}
+
+func assertOpenCodeSkillCount(t *testing.T, home, skillID string, want int) {
+	t.Helper()
+	usageRaw, err := os.ReadFile(filepath.Join(home, ".skillsmanager", "skills", "skill-usage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var usage struct {
+		Skills map[string]struct {
+			Count int `json:"count"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal(usageRaw, &usage); err != nil {
+		t.Fatal(err)
+	}
+	if usage.Skills[skillID].Count != want {
+		t.Fatalf("expected %s count %d, got %s", skillID, want, usageRaw)
+	}
 }
 
 func runOpenCodeInstall(t *testing.T, root, home string) {

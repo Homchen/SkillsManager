@@ -18,6 +18,9 @@ import {
 import {EventsOff, EventsOn} from '../../wailsjs/runtime/runtime'
 import type {domain} from '../../wailsjs/go/models'
 import ThreeWayMerge from '../components/ThreeWayMerge'
+import ElevationSettingsButton from '../components/ElevationSettingsButton'
+import {isAdminElevationPrompt} from '../lib/elevationPrompt'
+import {notifyPageError} from '../lib/appToast'
 import {AppToast, useAppToast} from '../components/AppToast'
 import {
   IconActivity,
@@ -55,6 +58,7 @@ import {
   conflictFilesReady,
   conflictRoundNeedsApply,
   conflictSkillNeedsAttention,
+  nextAttentionConflictId,
   detectToolFromPath,
   errMsg,
   filterActionSectionsByQuery,
@@ -190,9 +194,10 @@ function conflictFileChoiceSuffix(file: {status: string; choice?: string}): stri
 
 type Props = {
   onBack: () => void
+  onOpenElevationSettings?: () => void
 }
 
-export default function OrganizePage({onBack}: Props) {
+export default function OrganizePage({onBack, onOpenElevationSettings}: Props) {
   const [plan, setPlan] = useState<OrganizePlan | null>(null)
   const [activeConflictId, setActiveConflictId] = useState<string | null>(null)
   const [conflictOpen, setConflictOpen] = useState(false)
@@ -228,7 +233,11 @@ export default function OrganizePage({onBack}: Props) {
   const [actionQuery, setActionQuery] = useState('')
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all')
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const {toast, showToast, dismissToast} = useAppToast()
+  const {toasts, showToast, dismissToast} = useAppToast()
+  const flashError = useCallback(
+    (message: string) => notifyPageError(message, showToast, setError),
+    [showToast],
+  )
 
   /** 默认折叠「跳过」分组 */
   const [collapsedActionTypes, setCollapsedActionTypes] = useState<Set<string>>(
@@ -290,7 +299,7 @@ export default function OrganizePage({onBack}: Props) {
         setRestoreOrphansAvailable(items.length > 0)
         return items
       } catch (e) {
-        if (!silent) setError(errMsg(e))
+        if (!silent) flashError(errMsg(e))
         return []
       } finally {
         if (!silent) {
@@ -299,7 +308,7 @@ export default function OrganizePage({onBack}: Props) {
         }
       }
     },
-    [],
+    [flashError],
   )
 
   useEffect(() => {
@@ -378,7 +387,7 @@ export default function OrganizePage({onBack}: Props) {
       })
     } catch (e) {
       if (seq !== previewSeqRef.current) return
-      setError(errMsg(e))
+      flashError(errMsg(e))
     } finally {
       if (seq === previewSeqRef.current) setLoadingPreview(false)
     }
@@ -411,7 +420,7 @@ export default function OrganizePage({onBack}: Props) {
     try {
       await p
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     }
   }
 
@@ -436,9 +445,23 @@ export default function OrganizePage({onBack}: Props) {
 
   async function handleSkip(skillId: string) {
     setDialogError('')
+    const wasSkipped = Boolean(
+      planRef.current?.conflicts?.find((c) => c.skillId === skillId)?.userSkipped,
+    )
     try {
       const next = await SkipConflict(skillId)
       applyPlan(next)
+      if (!wasSkipped) {
+        const nextId = nextAttentionConflictId(next.conflicts ?? [], skillId)
+        if (nextId) setActiveConflictId(nextId)
+        showToast({
+          message: nextId
+            ? `已跳过 ${skillId}，已切换到待决议技能 ${nextId}`
+            : `已跳过冲突技能：${skillId}`,
+          tone: 'info',
+        })
+        return
+      }
       showToast({message: `已跳过冲突技能：${skillId}`, tone: 'info'})
     } catch (e) {
       setDialogError(errMsg(e))
@@ -513,7 +536,7 @@ export default function OrganizePage({onBack}: Props) {
       }
       void refreshRestoreOrphanDetection({silent: true})
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     } finally {
       setExecuting(false)
     }
@@ -575,7 +598,7 @@ export default function OrganizePage({onBack}: Props) {
             : '全盘扫描完成，已进入预览',
       })
     } catch (e) {
-      setError(errMsg(e))
+      flashError(errMsg(e))
     } finally {
       setDeepScanning(false)
       setDeepProgress('')
@@ -729,13 +752,24 @@ export default function OrganizePage({onBack}: Props) {
   )
   const activeConflict =
     conflicts.find((c) => c.skillId === activeConflictId) ?? conflicts[0] ?? null
+
+  useEffect(() => {
+    if (!conflictOpen || !activeConflictId) return
+    const escaped =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(activeConflictId)
+        : activeConflictId.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    document
+      .querySelector(`[data-conflict-tab="${escaped}"]`)
+      ?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+  }, [conflictOpen, activeConflictId])
   const attentionConflictCount = metrics.unresolvedConflictCount
   const allConflictsDecided =
     conflicts.length > 0 && attentionConflictCount === 0
 
   return (
     <div className="organize-page">
-      <AppToast toast={toast} onDismiss={dismissToast} />
+      <AppToast toasts={toasts} onDismiss={dismissToast} />
 
       {/* 顶部粘性全局控制栏 */}
       <header className="organize-header">
@@ -1009,10 +1043,13 @@ export default function OrganizePage({onBack}: Props) {
         </div>
       </section>
 
-      {/* 错误与状态提示条 */}
-      {error ? (
-        <div className="error-banner">
+      {/* 提权相关错误保留横幅，其余操作反馈走气泡 */}
+      {error && isAdminElevationPrompt(error) ? (
+        <div className="error-banner error-banner-with-action">
           <span>{error}</span>
+          {onOpenElevationSettings ? (
+            <ElevationSettingsButton compact onClick={onOpenElevationSettings} />
+          ) : null}
           <button type="button" className="link-btn" onClick={() => setError('')}>
             关闭
           </button>
@@ -1794,6 +1831,11 @@ export default function OrganizePage({onBack}: Props) {
             {workdirDialogError ? (
               <div className="dialog-error">{workdirDialogError}</div>
             ) : null}
+            {isAdminElevationPrompt(workdirDialogError) && onOpenElevationSettings ? (
+              <div className="elevation-prompt-action">
+                <ElevationSettingsButton onClick={onOpenElevationSettings} />
+              </div>
+            ) : null}
             <div className="page-toolbar compact">
               <button type="button" className="btn" onClick={selectAllWorkdirs}>
                 全选
@@ -1861,6 +1903,11 @@ export default function OrganizePage({onBack}: Props) {
             </p>
             {restoreDialogError ? (
               <div className="dialog-error">{restoreDialogError}</div>
+            ) : null}
+            {isAdminElevationPrompt(restoreDialogError) && onOpenElevationSettings ? (
+              <div className="elevation-prompt-action">
+                <ElevationSettingsButton onClick={onOpenElevationSettings} />
+              </div>
             ) : null}
             <div className="page-toolbar compact">
               <button
@@ -1992,6 +2039,11 @@ export default function OrganizePage({onBack}: Props) {
             </div>
 
             {dialogError ? <div className="dialog-error">{dialogError}</div> : null}
+            {isAdminElevationPrompt(dialogError) && onOpenElevationSettings ? (
+              <div className="elevation-prompt-action">
+                <ElevationSettingsButton onClick={onOpenElevationSettings} />
+              </div>
+            ) : null}
 
             {/* 冲突技能切换选项卡 */}
             <div className="conflict-tabs-container">
@@ -2007,6 +2059,7 @@ export default function OrganizePage({onBack}: Props) {
                     <button
                       key={c.skillId}
                       type="button"
+                      data-conflict-tab={c.skillId}
                       className={`conflict-tab-card ${isActive ? 'is-active' : ''} ${
                         isDecided ? 'is-decided' : ''
                       } ${isSkipped ? 'is-skipped' : ''}`}

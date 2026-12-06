@@ -8,6 +8,10 @@ const lockPath = `${usagePath}.lock`;
 const lockTimeoutMs = 2_000;
 const staleLockMs = 10_000;
 
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function isSkillFile(filePath) {
   return typeof filePath === "string" && /(?:^|[\\/])SKILL\.md$/i.test(filePath);
 }
@@ -17,6 +21,26 @@ function skillID(filePath) {
   const skillIDCandidate = path.basename(path.dirname(skillDir));
   const translationRoot = path.basename(path.dirname(path.dirname(skillDir)));
   return translationRoot === "skills_translation" ? skillIDCandidate : path.basename(skillDir);
+}
+
+function firstString(record, keys) {
+  if (!isRecord(record)) {
+    return undefined;
+  }
+  for (const key of keys) {
+    if (typeof record[key] === "string" && record[key].trim()) {
+      return record[key];
+    }
+  }
+  return undefined;
+}
+
+function skillNameFromArgs(args) {
+  return firstString(args, ["id", "name", "skill", "skill_name", "skillName"]);
+}
+
+function filePathFromArgs(args) {
+  return firstString(args, ["filePath", "file_path", "path", "target_file", "targetFile"]);
 }
 
 function localDateKey() {
@@ -133,26 +157,52 @@ async function recordSkillRead(filePath) {
   await recordSkillUsage(skillID(filePath), filePath);
 }
 
-export default async function skillsManagerOpenCodePlugin() {
-  return {
-    "tool.execute.before": async (input, output) => {
-      try {
-        const tool = String(input?.tool || "").toLowerCase();
-        const args = output?.args && typeof output.args === "object" ? output.args : {};
-        if (tool === "skill" || tool === "skill_use" || tool === "skills") {
-          const name = args.name || args.skill || args.skill_name;
-          if (name) await recordSkillUsage(String(name));
-          return;
-        }
-        const filePath = args.filePath || args.path;
-        if (tool === "read" && isSkillFile(filePath)) {
-          await recordSkillRead(filePath);
-        }
-      } catch (error) {
-        console.error(
-          `[SkillsManager] Failed to record OpenCode skill usage: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    },
-  };
+function logPluginError(action, error) {
+  console.error(
+    `[SkillsManager] Failed to ${action}: ${error instanceof Error ? error.message : String(error)}`,
+  );
 }
+
+async function recordToolExecute(toolName, args) {
+  const tool = String(toolName || "").toLowerCase();
+  if (tool === "skill" || tool === "skill_use" || tool === "skills") {
+    const name = skillNameFromArgs(args);
+    if (name) await recordSkillUsage(String(name));
+    return;
+  }
+  const filePath = filePathFromArgs(args);
+  if (tool === "read" && isSkillFile(filePath)) {
+    await recordSkillRead(filePath);
+  }
+}
+
+async function onToolExecuteBefore(toolName, args) {
+  try {
+    await recordToolExecute(toolName, args);
+  } catch (error) {
+    logPluginError("record OpenCode skill usage", error);
+  }
+}
+
+export default {
+  id: "skillsmanager.skill-usage",
+  async setup(ctx) {
+    try {
+      if (!ctx?.tool || typeof ctx.tool.hook !== "function") {
+        throw new Error("ctx.tool.hook is not available");
+      }
+      await ctx.tool.hook("execute.before", async (event) => {
+        await onToolExecuteBefore(event?.tool, event?.input ?? event?.args);
+      });
+    } catch (error) {
+      logPluginError("register OpenCode V2 tool hook", error);
+    }
+  },
+  async server() {
+    return {
+      "tool.execute.before": async (input, output) => {
+        await onToolExecuteBefore(input?.tool, output?.args);
+      },
+    };
+  },
+};

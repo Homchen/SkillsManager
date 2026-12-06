@@ -52,6 +52,7 @@ export namespace config {
 	    openAIModel?: string;
 	    openAITemperature: number;
 	    logDebug?: boolean;
+	    launchElevated?: boolean;
 	    onboardingCompleted: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -77,6 +78,7 @@ export namespace config {
 	        this.openAIModel = source["openAIModel"];
 	        this.openAITemperature = source["openAITemperature"];
 	        this.logDebug = source["logDebug"];
+	        this.launchElevated = source["launchElevated"];
 	        this.onboardingCompleted = source["onboardingCompleted"];
 	    }
 	

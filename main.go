@@ -12,8 +12,11 @@ import (
 var assets embed.FS
 
 func main() {
-	// Process starts unelevated. Users can request admin via Settings → 以管理员身份重启
-	// when symlink / organize operations need SeCreateSymbolicLinkPrivilege.
+	// The manifest stays asInvoker. A remembered "以后都用管理员启动" choice is
+	// applied here, before any window, via a task registered while elevated.
+	if consumeStickyElevation() {
+		return
+	}
 
 	app := NewApp()
 

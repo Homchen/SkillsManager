@@ -1312,19 +1312,50 @@ body,
   font-size: 13px;
 }
 
-.app-toast {
+.error-banner-with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.error-banner-with-action > span {
+  flex: 1;
+}
+
+.elevation-prompt-action {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.app-toast-stack {
   position: fixed;
   top: calc(var(--nav-h) + 12px);
   left: 50%;
   z-index: 1200;
   transform: translateX(-50%);
-  max-width: min(480px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.app-toast {
+  pointer-events: auto;
+  width: 100%;
+  max-width: min(520px, calc(100vw - 32px));
   padding: 10px 16px;
   border-radius: 8px;
   border: 1px solid transparent;
   font-size: 13px;
   line-height: 1.4;
   text-align: center;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
   animation: app-toast-in 180ms ease-out;
 }
@@ -1356,11 +1387,11 @@ body,
 @keyframes app-toast-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-8px);
+    transform: translateY(-8px);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
+    transform: translateY(0);
   }
 }
 
@@ -7583,21 +7614,6 @@ body.is-marquee-selecting * {
   background: rgba(0, 0, 0, 0.05);
 }
 
-.settings-status-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  margin-bottom: 14px;
-  border-radius: 8px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
-  font-size: 13px;
-  font-weight: 500;
-  animation: settings-fade-in 0.25s ease-out;
-}
-
 @keyframes settings-fade-in {
   from {
     opacity: 0;
@@ -8930,6 +8946,21 @@ body.is-marquee-selecting * {
   background: var(--bg);
   border-radius: 8px;
   border: 1px solid var(--border);
+}
+
+.settings-log-toggle-row.is-target {
+  animation: settings-target-flash 0.6s ease 3;
+  border-color: var(--accent);
+}
+
+@keyframes settings-target-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
 }
 
 .settings-log-dir-box {

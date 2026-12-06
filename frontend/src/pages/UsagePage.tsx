@@ -53,17 +53,15 @@ export default function UsagePage({onOpenEditor, active = true}: Props) {
   const [summary, setSummary] = useState<SkillUsageSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState('')
   const [range, setRange] = useState<UsageRange>(30)
   const [rankMode, setRankMode] = useState<RankMode>('range')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [smoothCurve, setSmoothCurve] = useState(true)
   const [chartFullscreen, setChartFullscreen] = useState(false)
-  const {toast, showToast, dismissToast} = useAppToast()
+  const {toasts, showToast, dismissToast} = useAppToast()
 
   const load = useCallback(async () => {
-    setError('')
     setRefreshing(true)
     try {
       const raw = (await GetSkillUsageSummary()) as SkillUsageSummary
@@ -76,14 +74,16 @@ export default function UsagePage({onOpenEditor, active = true}: Props) {
         hasAnyRecord: Boolean(raw?.hasAnyRecord),
       }
       setSummary(next)
+      dismissToast()
       if (!next.hasAnyRecord) {
         showToast({message: EMPTY_TOAST_MESSAGE, tone: 'info'})
-      } else {
-        dismissToast()
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
       dismissToast()
+      showToast({
+        message: e instanceof Error ? e.message : String(e),
+        tone: 'error',
+      })
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -184,7 +184,7 @@ export default function UsagePage({onOpenEditor, active = true}: Props) {
 
   return (
     <div className="usage-page">
-      <AppToast toast={toast} onDismiss={dismissToast} />
+      <AppToast toasts={toasts} onDismiss={dismissToast} />
 
       {/* 顶部控制栏 */}
       <header className="usage-top-bar">
@@ -240,8 +240,6 @@ export default function UsagePage({onOpenEditor, active = true}: Props) {
           </button>
         </div>
       </header>
-
-      {error ? <p className="error-banner">{error}</p> : null}
 
       {/* 4 个核心指标卡片 */}
       <section className="usage-kpi-grid">

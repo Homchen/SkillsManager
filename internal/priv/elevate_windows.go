@@ -21,7 +21,7 @@ func RequestElevation() error {
 	if IsElevated() {
 		return nil
 	}
-	if containsArg(os.Args[1:], ElevatingArg) {
+	if HasArg(os.Args[1:], ElevatingArg) {
 		return errors.New("提权失败：用户取消了 UAC，或以管理员身份启动失败")
 	}
 	if err := relaunchElevated(); err != nil {
@@ -29,15 +29,6 @@ func RequestElevation() error {
 	}
 	os.Exit(0)
 	return nil
-}
-
-func containsArg(args []string, want string) bool {
-	for _, a := range args {
-		if a == want {
-			return true
-		}
-	}
-	return false
 }
 
 func relaunchElevated() error {

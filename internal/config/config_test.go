@@ -66,6 +66,31 @@ func TestLoadExplicitOnboardingCompletedFalse(t *testing.T) {
 	}
 }
 
+func TestLaunchElevatedRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	cfg := Default()
+	cfg.HubPath = filepath.Join(dir, "hub")
+	cfg.LaunchElevated = true
+	if err := cfg.SaveSettingsJSON(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"launchElevated": true`) {
+		t.Fatalf("settings missing launchElevated: %s", raw)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.LaunchElevated {
+		t.Fatal("launchElevated should load")
+	}
+}
+
 func TestLoadMissingFileOnboardingNotCompleted(t *testing.T) {
 	dir := t.TempDir()
 	loaded, err := Load(filepath.Join(dir, "settings.json"))
@@ -160,19 +185,19 @@ func TestDefaultToolsIncludeKnownRoots(t *testing.T) {
 	cfg := Default()
 	home, _ := os.UserHomeDir()
 	want := map[string]string{
-		"cursor":    filepath.Join(home, ".cursor", "skills"),
-		"claude":    filepath.Join(home, ".claude", "skills"),
-		"agents":    filepath.Join(home, ".agents", "skills"),
-		"opencode":  filepath.Join(home, ".config", "opencode", "skills"),
-		"codex":     filepath.Join(home, ".codex", "skills"),
+		"cursor":           filepath.Join(home, ".cursor", "skills"),
+		"claude":           filepath.Join(home, ".claude", "skills"),
+		"agents":           filepath.Join(home, ".agents", "skills"),
+		"opencode":         filepath.Join(home, ".config", "opencode", "skills"),
+		"codex":            filepath.Join(home, ".codex", "skills"),
 		"deepseek-harness": filepath.Join(home, ".dsh", "skills"),
-		"pi":        filepath.Join(home, ".pi", "agent", "skills"),
-		"omp":       filepath.Join(home, ".omp", "agent", "skills"),
-		"workbuddy": filepath.Join(home, ".workbuddy", "skills"),
-		"qoder":     filepath.Join(home, ".qoder", "skills"),
-		"qoder-cn":  filepath.Join(home, ".qoder-cn", "skills"),
-		"trae":      filepath.Join(home, ".trae", "skills"),
-		"trae-cn":   filepath.Join(home, ".trae-cn", "skills"),
+		"pi":               filepath.Join(home, ".pi", "agent", "skills"),
+		"omp":              filepath.Join(home, ".omp", "agent", "skills"),
+		"workbuddy":        filepath.Join(home, ".workbuddy", "skills"),
+		"qoder":            filepath.Join(home, ".qoder", "skills"),
+		"qoder-cn":         filepath.Join(home, ".qoder-cn", "skills"),
+		"trae":             filepath.Join(home, ".trae", "skills"),
+		"trae-cn":          filepath.Join(home, ".trae-cn", "skills"),
 	}
 	got := map[string]string{}
 	for _, tool := range cfg.Tools {

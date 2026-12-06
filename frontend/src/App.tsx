@@ -40,6 +40,7 @@ function App() {
   const [configLoadError, setConfigLoadError] = useState('')
   const [tourOpen, setTourOpen] = useState(false)
   const [tourNonce, setTourNonce] = useState(0)
+  const [elevationFocusTick, setElevationFocusTick] = useState(0)
   const settingsRef = useRef<SettingsPageHandle>(null)
   const editorRef = useRef<EditorPageHandle>(null)
   const mainRef = useRef<HTMLElement>(null)
@@ -175,6 +176,21 @@ function App() {
       el.scrollTop = 0
     }
   }, [view])
+
+  async function openElevationSettings() {
+    if (tourOpen) return
+    if (view === 'editor') {
+      const ok = (await editorRef.current?.tryLeave()) ?? true
+      if (!ok) return
+    }
+    if (view === 'skills' && mainRef.current) {
+      skillsScrollTop.current = mainRef.current.scrollTop
+    }
+    if (view !== 'settings') {
+      setView('settings')
+    }
+    setElevationFocusTick((n) => n + 1)
+  }
 
   function openEditor(skillId: string) {
     setEditorInitialFile(null)
@@ -421,12 +437,16 @@ function App() {
           <SkillsPage
             onOpenEditor={openEditor}
             onOrganize={openOrganize}
+            onOpenElevationSettings={() => void openElevationSettings()}
             reloadToken={skillsReloadToken}
             active={view === 'skills'}
           />
         </div>
         {view === 'organize' ? (
-          <OrganizePage onBack={() => goSkills({refresh: true})} />
+          <OrganizePage
+            onBack={() => goSkills({refresh: true})}
+            onOpenElevationSettings={() => void openElevationSettings()}
+          />
         ) : null}
         {view === 'editor' && editorSkillId ? (
           <EditorPage
@@ -440,7 +460,11 @@ function App() {
           />
         ) : null}
         {view === 'settings' ? (
-          <SettingsPage ref={settingsRef} onReplayOnboarding={() => void replayOnboarding()} />
+          <SettingsPage
+            ref={settingsRef}
+            elevationFocusTick={elevationFocusTick}
+            onReplayOnboarding={() => void replayOnboarding()}
+          />
         ) : null}
         {view === 'usage' ? (
           <UsagePage onOpenEditor={openEditor} active={view === 'usage'} />

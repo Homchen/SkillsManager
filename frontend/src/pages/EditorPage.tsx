@@ -43,6 +43,7 @@ import {IconArrowLeft, IconCheck, IconColumns, IconCopyPlus, IconEye, IconFileCo
 import {SKILL_LANGUAGES, languageLabel} from '../lib/languages'
 import {skillLanguageSelectValues} from '../lib/skillI18n'
 import {Select} from '../components/Select'
+import {notifyPageError} from '../lib/appToast'
 import {logClientWarn} from '../lib/clientLog'
 import type {SkillI18nInfo, TranslationTask} from '../types'
 
@@ -155,7 +156,11 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
   const [mutatingEntry, setMutatingEntry] = useState(false)
   const [fileQuery, setFileQuery] = useState('')
   const [sidebarWidth, setSidebarWidth] = useState(readEditorSidebarWidth)
-  const {toast, showToast, dismissToast} = useAppToast()
+  const {toasts, showToast, dismissToast} = useAppToast()
+  const flashError = useCallback(
+    (message: string) => notifyPageError(message, showToast, setError),
+    [showToast],
+  )
   const [viewMode, setViewMode] = useState<ViewMode>('preview')
   const [translation, setTranslation] = useState<{language: string; text: string} | null>(null)
   const [translating, setTranslating] = useState(false)
@@ -223,10 +228,10 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
         )
       } catch (e) {
         if (gen !== i18nGenRef.current) return
-        setError(e instanceof Error ? e.message : String(e))
+        flashError(e instanceof Error ? e.message : String(e))
       }
     },
-    [skillId],
+    [flashError, skillId],
   )
 
   useEffect(() => {
@@ -312,7 +317,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
       if (focus) onInitialFileConsumed?.()
     } catch (e) {
       if (gen !== filesGenRef.current) return
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
       pendingInitialFileRef.current = null
       onInitialFileConsumed?.()
     } finally {
@@ -320,7 +325,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
     }
     // onInitialFileConsumed is a notify-only callback; do not reload when its identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- skillId drives reload
-  }, [skillId, activeLanguage])
+  }, [flashError, skillId, activeLanguage])
 
   const refreshFiles = useCallback(async () => {
     const list = (await ListSkillFiles(skillRef(skillId, activeLanguage))) ?? []
@@ -388,7 +393,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
 
   function openEntryAction(kind: 'rename' | 'delete', node: FileTreeNode) {
     if (node.kind === 'file' && node.path.replace(/\\/g, '/') === 'SKILL.md') {
-      setError('技能根目录的 SKILL.md 不可重命名或删除')
+      flashError('技能根目录的 SKILL.md 不可重命名或删除')
       return
     }
     setEntryAction({kind, node})
@@ -479,7 +484,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
       })
       .catch((e) => {
         if (cancelled) return
-        setError(e instanceof Error ? e.message : String(e))
+        flashError(e instanceof Error ? e.message : String(e))
         setContent('')
         setSavedContent('')
       })
@@ -510,9 +515,9 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
 
   useEffect(() => {
     if (relatedTask?.tone === 'error' && relatedTask.message) {
-      setError(relatedTask.message)
+      flashError(relatedTask.message)
     }
-  }, [relatedTask?.tone, relatedTask?.message])
+  }, [flashError, relatedTask?.tone, relatedTask?.message])
 
   useEffect(() => {
     if (
@@ -581,7 +586,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
       showToast({message: '已保存', tone: 'success'})
       return true
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
       return false
     } finally {
       setSaving(false)
@@ -658,7 +663,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
     const filesOnly = files.filter((f) => !f.endsWith('/'))
     const focused = findSkillFile(file, filesOnly)
     if (!focused) {
-      setError(`未找到文件：${file}`)
+      flashError(`未找到文件：${file}`)
       return
     }
     setError('')
@@ -676,7 +681,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
   async function handleNavigateFile(path: string) {
     const known = files.some((f) => f.replace(/\\/g, '/') === path.replace(/\\/g, '/'))
     if (!known) {
-      setError(`未找到文件：${path}`)
+      flashError(`未找到文件：${path}`)
       return
     }
     setError('')
@@ -714,7 +719,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
       })
     } catch (e) {
       if (translationRequestRef.current !== requestID) return
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     } finally {
       if (translationRequestRef.current === requestID) {
         setTranslating(false)
@@ -759,7 +764,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
       await SetSkillOriginalLanguage(skillId, originalLanguage)
       await loadI18n()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     } finally {
       setSettingLanguage(false)
     }
@@ -788,7 +793,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
       setRetagPromptOpen(false)
       await loadI18n(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     } finally {
       setSettingLanguage(false)
     }
@@ -832,7 +837,7 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
         await loadI18n(true)
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     } finally {
       setSettingLanguage(false)
     }
@@ -842,13 +847,13 @@ const EditorPage = forwardRef<EditorPageHandle, Props>(function EditorPage(
     try {
       await CancelSkillTranslation()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      flashError(e instanceof Error ? e.message : String(e))
     }
   }
 
   return (
     <div className="editor-page">
-      <AppToast toast={toast} onDismiss={dismissToast} />
+      <AppToast toasts={toasts} onDismiss={dismissToast} />
       {i18n && !i18n.defaultLanguage && !originalLanguagePromptDismissed ? (
         <div className="dialog-backdrop" role="presentation">
           <div
