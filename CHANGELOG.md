@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
+记住「以后都用管理员启动」，并改进提权引导、错误提示与 OpenCode 使用统计。
+
 ### Added
 
 - 设置页新增「以后都用管理员启动」：首次确认用户账户控制后，后续启动通过计划任务以管理员身份运行，不再反复弹窗
@@ -60,6 +64,7 @@
 - 可选 Agent hook，统计技能被读取或斜杠调用的次数
 - 回收站与保留期内恢复
 
-[Unreleased]: https://github.com/Homchen/SkillsManager/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Homchen/SkillsManager/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Homchen/SkillsManager/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Homchen/SkillsManager/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Homchen/SkillsManager/releases/tag/v1.0.0
