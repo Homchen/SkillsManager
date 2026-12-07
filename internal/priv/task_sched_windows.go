@@ -319,7 +319,7 @@ func readFolderExec(folder *ole.IDispatch, taskName string) (string, string, err
 	if count < 1 {
 		return "", "", errTaskNotReady
 	}
-	action, err := callDispatch(actions, "Item", int32(1))
+	action, err := indexedItem(actions, 1)
 	if err != nil {
 		return "", "", err
 	}
@@ -369,6 +369,27 @@ func callDispatch(obj *ole.IDispatch, method string, args ...any) (*ole.IDispatc
 	disp, err := takeDispatch(v)
 	if err != nil {
 		return nil, fmt.Errorf("%s：%w", method, err)
+	}
+	return disp, nil
+}
+
+// indexedItem reads a 1-based COM collection entry. IActionCollection.Item is an
+// indexed property; CallMethod returns DISP_E_MEMBERNOTFOUND on some Windows
+// images, including GitHub-hosted runners.
+func indexedItem(collection *ole.IDispatch, index int32) (*ole.IDispatch, error) {
+	v, err := collection.GetProperty("Item", index)
+	if err != nil {
+		clearVariant(v)
+		v, err = collection.CallMethod("Item", index)
+	}
+	if err != nil {
+		clearVariant(v)
+		return nil, fmt.Errorf("Item：%w", err)
+	}
+	defer clearVariant(v)
+	disp, err := takeDispatch(v)
+	if err != nil {
+		return nil, fmt.Errorf("Item：%w", err)
 	}
 	return disp, nil
 }

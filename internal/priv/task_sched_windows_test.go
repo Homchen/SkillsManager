@@ -47,6 +47,9 @@ func TestRegisterProbeExecTask(t *testing.T) {
 		name   = "LaunchElevatedProbe"
 	)
 	t.Cleanup(func() {
+		if err := deleteExecTask(folder, name); err != nil {
+			t.Errorf("cleanup task: %v", err)
+		}
 		if err := deleteTaskFolder(folder); err != nil {
 			t.Errorf("cleanup folder: %v", err)
 		}
